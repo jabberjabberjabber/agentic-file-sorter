@@ -1,0 +1,26 @@
+{
+  "_comment": [
+    "Example MCP client entry; the shape is the same for pshagent, Claude Code",
+    "and other clients. Point --project at your clone of this repo.",
+    "The server indexes the directory it was started in and keeps the index",
+    "inside that directory, so one entry serves every tree. Deliberately absent:",
+    "cwd, FIDX_DB and FIDX_SOURCE_ROOT, each of which welds it to one tree."
+  ],
+  "mcpServers": {
+    "file-sorter": {
+      "command": "uv",
+      "args": ["run", "--project", "C:/Users/You/Documents/GitHub/agentic-file-sorter", "agentic-file-sorter"],
+      "env": {
+        "FIDX_ES": "C:/tools/es.exe",
+        "FIDX_EXIFTOOL": "C:/tools/exiftool.exe",
+        "FIDX_XBERG": "xberg",
+        "FIDX_VISION_URL": "http://127.0.0.1:5002/v1",
+        "FIDX_VISION_MODEL": "qwen2.5-vl-3b",
+        "FIDX_KEYWORD_ALGO": "yake",
+        "FIDX_EMBED_PRESET": "balanced",
+        "FIDX_BUDGET_EXTRACT": "1000"
+      },
+      "enabled": true
+    }
+  }
+}

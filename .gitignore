@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+
+
+
+# Indexes and their inputs are data, not source. One index describes one tree
+# and lives inside it; nothing here should ever be committed.
+index/
+*.duckdb
+*.duckdb.wal
+inventory.csv
+file-sorter-plan-*.csv
+*.manifest-*.csv
