@@ -9,12 +9,10 @@ dependencies = [
     "pydantic>=2.7",
     "httpx>=0.27",
     "xberg>=1.1.0",
+    # Every image is shrunk to PNG before the model sees it.
+    "pillow>=10.0",
 ]
 
-[project.optional-dependencies]
-# Image downscaling before the vision path. Without it, images are sent at
-# full resolution, which works but wastes image tokens.
-images = ["pillow>=10.0"]
 
 [project.scripts]
 agentic-file-sorter = "agentic_file_sorter.server:main"

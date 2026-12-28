@@ -16,3 +16,8 @@ index/
 inventory.csv
 file-sorter-plan-*.csv
 *.manifest-*.csv
+
+# Go build output
+/Slopticopter.exe
+/slopticopter.exe
+*.syso

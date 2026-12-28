@@ -15,13 +15,9 @@ dependencies = [
     { name = "duckdb" },
     { name = "httpx" },
     { name = "mcp", extra = ["cli"] },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "xberg" },
-]
-
-[package.optional-dependencies]
-images = [
-    { name = "pillow" },
 ]
 
 [package.metadata]
@@ -29,11 +25,10 @@ requires-dist = [
     { name = "duckdb", specifier = ">=1.1.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", extras = ["cli"], specifier = ">=1.2.0" },
-    { name = "pillow", marker = "extra == 'images'", specifier = ">=10.0" },
+    { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "xberg", specifier = ">=1.1.0" },
 ]
-provides-extras = ["images"]
 
 [[package]]
 name = "annotated-doc"

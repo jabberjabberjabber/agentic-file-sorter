@@ -59,6 +59,40 @@ IMAGE_EXT = {
 
 # Extensions xberg parses. Anything outside this goes metadata-only; there is
 # no point paying for an extraction attempt that will fail.
+# For images, also what the photographer or a cataloguing tool wrote: MWG
+# reconciles EXIF ImageDescription, IPTC Caption and XMP dc:description (and
+# IPTC Keywords with XMP dc:subject) into one Description and one Keywords.
+IMAGE_TEXT_TAGS = ["-use", "MWG", "-MWG:Description", "-MWG:Keywords", "-Headline"]
+
+# Captions cameras write by themselves, which say nothing about the picture.
+_CAMERA_WORDS = set("""olympus sony nikon canon kodak fujifilm fuji panasonic pentax minolta
+samsung leica ricoh casio sigma apple iphone huawei xiaomi google pixel digital camera dsc
+picture image photo jpeg jpg exif default untitled corel camera""".split())
+
+
+def described_by_metadata(tags: dict[str, Any]) -> tuple[str, list[str]] | None:
+    """(subject, keywords) when an image's own metadata says what it shows:
+    a real description or title, or at least two keywords. None otherwise;
+    'OLYMPUS DIGITAL CAMERA' is not a description."""
+    flat = {k.split(":")[-1]: v for k, v in tags.items()}
+
+    def real(text: Any) -> bool:
+        words = re.findall(r"[a-z]{3,}", str(text).lower())
+        return len([w for w in words if w not in _CAMERA_WORDS]) >= 2
+
+    subject = next((str(flat[k]).strip() for k in ("Description", "Title", "Headline")
+                    if flat.get(k) and real(flat[k])), "")
+    kw = flat.get("Keywords") or []
+    kws = [str(k).strip() for k in (kw if isinstance(kw, list) else str(kw).split(","))]
+    kws = [k for k in kws if re.search(r"[A-Za-z]{2,}", k)]
+    if not subject and len(kws) < 2:
+        return None
+    return subject or ", ".join(kws[:5]), kws[:8]
+
+
+# Images the model is shown. Not SVG: that is XML, and its text says what it is.
+VISION_EXT = IMAGE_EXT - {"svg"}
+
 XBERG_EXT = IMAGE_EXT | {
     "pdf",
     "docx", "docm", "doc", "dotx", "odt", "pages", "rtf", "wpd", "hwp",
@@ -302,6 +336,32 @@ async def xberg_with_ocr_retry(paths: list[str], **kw: Any) -> dict[str, dict[st
     return res
 
 
+async def xberg_chunked(paths: list[str], **kw: Any) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Extract in small chunks, each under its own timeout.
+
+    One unextractable file must not cost the whole call. Everything that
+    finished is kept and returned; a chunk that runs over the timeout is
+    reported per file and the next chunk still runs.
+    """
+    size = max(1, CONFIG.extract_chunk)
+    results: dict[str, dict[str, Any]] = {}
+    notes: list[str] = []
+    for start in range(0, len(paths), size):
+        group = paths[start:start + size]
+        try:
+            results.update(
+                await asyncio.wait_for(xberg_with_ocr_retry(group, **kw), CONFIG.extract_timeout)
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            for path in group:
+                results[path] = {"error": f"extraction timed out after {CONFIG.extract_timeout}s"}
+            notes.append(
+                f"{len(group)} file(s) timed out and were skipped; the rest of the sample "
+                "still ran. Raise FIDX_EXTRACT_TIMEOUT if this is routine."
+            )
+    return results, notes
+
+
 def run_async(coro: Any) -> Any:
     """Bridge for sync tool bodies."""
     try:
@@ -437,7 +497,7 @@ _JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 def _call_llm(content: list[dict[str, Any]]) -> FileEvidence:
     body: dict[str, Any] = {
         "model": CONFIG.vision_model,
-        "temperature": 0.1,
+        "temperature": 0.5,
         "max_tokens": CONFIG.llm_max_tokens,
         "messages": [
             {"role": "system", "content": SYSTEM},
@@ -507,32 +567,49 @@ def evidence_from_text(
     return _call_llm([{"type": "text", "text": "\n".join(parts)}])
 
 
-def _downscale(path: str, px: int) -> bytes:
-    """Shrink before sending. A 4000px JPEG costs a 4b model a great many image
-    tokens and tells it nothing extra about what the file is."""
-    try:
-        import io
+def _downscale(path: str, px: int) -> bytes | None:
+    """Shrink before sending, always as PNG. A 4000px JPEG costs the model a
+    great many image tokens and tells it nothing extra about what the file is.
+    Formats Pillow can't open (HEIC, camera raw) are read through the preview
+    exiftool finds embedded in them. None if there is no picture to send."""
+    import io
 
-        from PIL import Image  # type: ignore
+    from PIL import Image  # type: ignore
 
-        with Image.open(path) as im:
+    def shrink(src: Any) -> bytes:
+        with Image.open(src) as im:
             im = im.convert("RGB")
             if max(im.size) > px:
                 im.thumbnail((px, px))
             buf = io.BytesIO()
             im.save(buf, format="PNG")
             return buf.getvalue()
+
+    try:
+        return shrink(path)
     except Exception:
-        return Path(path).read_bytes()
+        pass
+    for tag in ("PreviewImage", "JpgFromRaw", "ThumbnailImage"):
+        try:
+            r = subprocess.run([CONFIG.exiftool, "-b", f"-{tag}", path], capture_output=True,
+                               timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode == 0 and len(r.stdout) > 100:
+                return shrink(io.BytesIO(r.stdout))
+        except Exception:
+            continue
+    return None
 
 
 def evidence_from_image(path: str, hint: str = "") -> FileEvidence:
-    """Vision path. Only for images xberg found no usable text in."""
-    b64 = base64.b64encode(_downscale(path, CONFIG.vision_image_px)).decode()
+    """Vision path: every image is shown to the model; none is OCR'd."""
+    png = _downscale(path, CONFIG.vision_image_px)
+    if png is None:
+        raise ValueError("no picture could be read from this file")
+    b64 = base64.b64encode(png).decode()
     return _call_llm([
         {"type": "text",
          "text": f"Filename: {Path(path).name}\n"
-                 f"{('Context: ' + hint) if hint else ''}\nIdentify this file."},
+                 f"{('Context: ' + hint) if hint else ''}\nDescribe this."},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
     ])
 

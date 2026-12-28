@@ -126,6 +126,19 @@ class Config:
     max_groups: int = field(default_factory=lambda: _int("FIDX_MAX_GROUPS", 400))
     max_batch: int = field(default_factory=lambda: _int("FIDX_MAX_BATCH", 50))
 
+    # Extraction has to stay cheap enough to call casually. A sample is useless
+    # if it can hang the session: one 2 GB disk image or one pathological PDF
+    # used to take the whole `inspect` call down with it. Big files are skipped
+    # outright, and the rest go in small chunks so a stall costs one chunk.
+    max_extract_mb: int = field(default_factory=lambda: _int("FIDX_MAX_EXTRACT_MB", 64))
+    extract_chunk: int = field(default_factory=lambda: _int("FIDX_EXTRACT_CHUNK", 4))
+    extract_timeout: int = field(default_factory=lambda: _int("FIDX_EXTRACT_TIMEOUT", 90))
+
+    # Rules placing no more than this many files list every match in the
+    # response; above it, only a few examples. A silent wrong inclusion in a
+    # pattern is the expensive mistake, and it is only visible in the list.
+    max_match_list: int = field(default_factory=lambda: _int("FIDX_MAX_MATCH_LIST", 100))
+
     # Soft budget. Exceeding it does not block, it just makes the overage
     # loud in every subsequent tool response.
     budget_extractions: int = field(default_factory=lambda: _int("FIDX_BUDGET_EXTRACT", 10000))
